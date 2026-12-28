@@ -14,6 +14,7 @@ no autovivification;
 
 use Readonly;
 
+use Cwd          ();
 use List::Util   ();
 use Scalar::Util ();
 
@@ -209,7 +210,7 @@ Readonly::Scalar my $NAME_RX              => qr/ \A \w+ \z /xs;
 our %INDEX_FOR;
 
 # Change it when what _parse returns changes shape.
-Readonly::Scalar my $DATA_FORMAT => 1;
+Readonly::Scalar my $DATA_FORMAT => 2;
 
 # The record of a package in what walk found, made on first mention.
 my $package = sub {
@@ -293,8 +294,8 @@ where the class above both does not.
 sub violates {
     my ( $self, $elem, $doc ) = @_;
 
-    my $subs = $self->subs_in($doc)                             or return;
-    my $def  = $subs->{by_elem}{ Scalar::Util::refaddr($elem) } or return;
+    my $subs = $self->subs_in($doc)    or return;
+    my $def  = _def_at( $subs, $elem ) or return;
     my ( $pkg, $name ) = @$def;
     return if $self->{_allow_subs}{$name} || $self->{_allow_subs}{"${pkg}::$name"};
 
@@ -316,9 +317,16 @@ sub violates {
     my $subs = $policy->subs_in($doc);
 
 The distribution of a L<Perl::Critic::Document>, and the package and the name
-of each sub that it defines, keyed by the address of the statement:
-C<< { dist => $dist, by_elem => { $address => [ $package, $name ] } } >>.
-Undef for a file outside F<bin/> and F<lib/> of a distribution.
+of each sub that it defines:
+C<< { dist => $dist, by_elem => { $address => [ $package, $name ] } } >>, keyed
+by the address of the statement, or
+C<< { dist => $dist, by_location => { "$line:$column" => [ $package, $name ] } } >>,
+keyed by where the statement starts.  Undef for a file outside F<bin/> and
+F<lib/> of a distribution.
+
+The second is for the document that L<Perl::Critic::Distribution/use_document>
+holds for the file, which the refresh already walked.  The locations come from
+what C<collect> kept, so the document is not walked again.
 
 It keeps the answer for the document that it was last asked about, because
 C<violates> asks once for each sub of a file.
@@ -336,8 +344,17 @@ sub subs_in {
     my ( undef, $area ) = Perl::Critic::Distribution->root_of($file);
     if ( $area && $CODE_AREA{$area} ) {
 
-        my $dist = Perl::Critic::Distribution->for_file( $file, cache => $self->{_cache}, cache_dir => $self->{_cache_dir} );
-        if ($dist) {
+        my $dist      = Perl::Critic::Distribution->for_file( $file, cache => $self->{_cache}, cache_dir => $self->{_cache_dir} );
+        my $collected = $dist && _collected_from( $dist, $doc );
+        if ($collected) {
+            my %by_location;
+            foreach my $def ( @{ $collected->{defs} } ) {
+                my ( $pkg, $name, $line, $column ) = @$def;
+                $by_location{"$line:$column"} = [ $pkg, $name ];
+            }
+            $subs = { dist => $dist, by_location => \%by_location };
+        }
+        elsif ($dist) {
             my %by_elem;
             foreach my $def ( @{ walk( $doc->ppi_document() )->{defs} } ) {
                 $by_elem{ Scalar::Util::refaddr( $def->[0] ) } = [ @{$def}[ 1, 2 ] ];
@@ -350,6 +367,24 @@ sub subs_in {
     # handed to the next document while we still think we know what is in it.
     $self->{_last} = { doc => $doc, subs => $subs };
     return $subs;
+}
+
+# What collect kept for the file of $doc, when the document of the check is the
+# one that the refresh walked, and nothing otherwise.
+sub _collected_from {
+    my ( $dist, $doc ) = @_;
+    my $given = Perl::Critic::Distribution->document_of( $doc->filename() ) or return;
+    return if Scalar::Util::refaddr($given) != Scalar::Util::refaddr( $doc->ppi_document() );
+    my $path = Cwd::abs_path( $doc->filename() ) // return;
+    return $dist->collected(__PACKAGE__)->{$path};
+}
+
+# The package and the name of the sub that the statement $elem defines.
+sub _def_at {
+    my ( $subs, $elem ) = @_;
+    return $subs->{by_elem}{ Scalar::Util::refaddr($elem) } if $subs->{by_elem};
+    my $location = $elem->location() or return;
+    return $subs->{by_location}{"$location->[0]:$location->[1]"};
 }
 
 =head2 FUNCTIONS
@@ -501,7 +536,9 @@ sub defined_beside {
     my $found = collect($ppi);
 
 What one L<PPI::Document> declares and uses, as plain data that JSON can hold:
-C<< { packages => { $package => { parents => [ ... ], subs => [ ... ] } }, uses => [ [ $package, $in_sub, $name ], ... ] } >>.
+C<< { packages => { $package => { parents => [ ... ], subs => [ ... ] } }, uses => [ [ $package, $in_sub, $name ], ... ], defs => [ [ $package, $name, $line, $column ], ... ] } >>.
+C<defs> has each sub statement, where it starts, so that L</subs_in> needs
+no walk of a document that the refresh read.
 L<Perl::Critic::Distribution> calls it for each file.
 
 =cut
@@ -515,7 +552,12 @@ sub collect {
         my $declared = $found->{packages}{$pkg};
         $packages{$pkg} = { parents => $declared->{parents}, subs => [ sort keys %{ $declared->{subs} } ] };
     }
-    return { packages => \%packages, uses => [ map { [ split m/\0/xs, $_, 3 ] } sort keys %{ $found->{uses} } ] };
+    my @defs;
+    foreach my $def ( @{ $found->{defs} } ) {
+        my ( $statement, $pkg, $name ) = @$def;
+        push @defs, [ $pkg, $name, @{ $statement->location() }[ 0, 1 ] ];
+    }
+    return { packages => \%packages, uses => [ map { [ split m/\0/xs, $_, 3 ] } sort keys %{ $found->{uses} } ], defs => \@defs };
 }
 
 =head3 walk

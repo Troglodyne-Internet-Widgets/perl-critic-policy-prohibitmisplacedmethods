@@ -14,7 +14,6 @@ no autovivification;
 
 use Readonly;
 
-use Cwd          ();
 use List::Util   ();
 use Scalar::Util ();
 
@@ -360,7 +359,8 @@ F<lib/> of a distribution.
 
 The second is for the document that L<Perl::Critic::Distribution/use_document>
 holds for the file, which the refresh already walked.  The locations come from
-what C<collect> kept, so the document is not walked again.
+what C<collect> kept, which L<Perl::Critic::Distribution/collected_from> gives,
+so the document is not walked again.
 
 It keeps the answer for the document that it was last asked about, because
 C<violates> asks once for each sub of a file.
@@ -381,7 +381,7 @@ sub subs_in {
     if ( $area && $CODE_AREA{$area} ) {
 
         my $dist      = Perl::Critic::Distribution->for_file( $file, cache => $self->{_cache}, cache_dir => $self->{_cache_dir} );
-        my $collected = $dist && _collected_from( $dist, $doc );
+        my $collected = $dist && $dist->collected_from( __PACKAGE__, $doc );
         if ($collected) {
             my %by_location;
             foreach my $def ( @{ $collected->{defs} } ) {
@@ -403,16 +403,6 @@ sub subs_in {
     # handed to the next document while we still think we know what is in it.
     $self->{_last} = { doc => $doc, subs => $subs };
     return $subs;
-}
-
-# What collect kept for the file of $doc, when the document of the check is the
-# one that the refresh walked, and nothing otherwise.
-sub _collected_from {
-    my ( $dist, $doc ) = @_;
-    my $given = Perl::Critic::Distribution->document_of( $doc->filename() ) or return;
-    return if Scalar::Util::refaddr($given) != Scalar::Util::refaddr( $doc->ppi_document() );
-    my $path = Cwd::abs_path( $doc->filename() ) // return;
-    return $dist->collected(__PACKAGE__)->{$path};
 }
 
 # The package and the name of the sub that the statement $elem defines.

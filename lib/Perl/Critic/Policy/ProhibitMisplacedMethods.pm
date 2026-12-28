@@ -231,23 +231,9 @@ my $inherits = sub {
 C<allow_subs>, the names that are never reported, added to the built-in list.
 C<cache> and C<cache_dir>, as L<Perl::Critic::Distribution> keeps them.
 
-=head3 initialize_if_enabled
+Returns a list of HashRef, one for each parameter.
 
-Folds the built-in exemptions back into whatever was configured, and registers
-C<collect> with L<Perl::Critic::Distribution>, so that it runs in the same
-parse as what any other enabled policy needs.
-
-=head3 default_severity
-
-SEVERITY_LOW
-
-=head3 default_themes
-
-maintenance
-
-=head3 applies_to
-
-PPI::Statement::Sub
+    my @parameters = $policy->supported_parameters();
 
 =cut
 
@@ -262,6 +248,18 @@ sub supported_parameters {
         Perl::Critic::Distribution->policy_parameters(),
     );
 }
+
+=head3 initialize_if_enabled
+
+Folds the built-in exemptions back into whatever was configured, and registers
+C<collect> with L<Perl::Critic::Distribution>, so that it runs in the same
+parse as what any other enabled policy needs.
+
+Returns Bool, what L<Perl::Critic::Policy> returns: true to keep the policy.
+
+    my $enabled = $policy->initialize_if_enabled($config);
+
+=cut
 
 sub initialize_if_enabled {
     my ( $self, $config ) = @_;
@@ -279,15 +277,51 @@ sub initialize_if_enabled {
     return $self->SUPER::initialize_if_enabled($config);
 }
 
+=head3 default_severity
+
+Low: the sub works where it is, and is only harder to find.
+
+Returns Int, the severity.
+
+    my $severity = $policy->default_severity();
+
+=cut
+
 sub default_severity { return $SEVERITY_LOW }
-sub default_themes   { return qw(maintenance) }
-sub applies_to       { return qw(PPI::Statement::Sub) }
+
+=head3 default_themes
+
+C<maintenance>.
+
+Returns a list of Str, the themes.
+
+    my @themes = $policy->default_themes();
+
+=cut
+
+sub default_themes { return qw(maintenance) }
+
+=head3 applies_to
+
+A sub statement, which is what the policy judges.
+
+Returns a list of Str, the classes of PPI element that L</violates> gets.
+
+    my @classes = $policy->applies_to();
+
+=cut
+
+sub applies_to { return qw(PPI::Statement::Sub) }
 
 =head3 violates
 
-Standard L<Perl::Critic::Policy> interface.  Returns a violation for a sub
-that only one subclass uses, and one for a sub that another class defines
-where the class above both does not.
+A violation for a sub that only one subclass uses, and one for a sub that
+another class defines where the class above both does not.
+
+Returns a list of Perl::Critic::Violation objects, which is empty when the sub
+is where it belongs.
+
+    my @violations = $policy->violates( $elem, $doc );
 
 =cut
 
@@ -330,6 +364,8 @@ what C<collect> kept, so the document is not walked again.
 
 It keeps the answer for the document that it was last asked about, because
 C<violates> asks once for each sub of a file.
+
+Returns HashRef, or undef.
 
 =cut
 
@@ -402,6 +438,8 @@ C<< { parents => { $package => [ @parents ] }, defines => { $package => { $sub =
 C<$in_sub> is the qualified name of the sub that the use is in, or the empty
 string.
 
+Returns HashRef, the index.
+
 =cut
 
 sub index_of {
@@ -440,6 +478,8 @@ declares them.  C<$outside> is true when the last of them has a parent that
 the distribution does not declare.  An empty list when a class on the way has
 more than one parent, or when the parents loop.
 
+Returns ArrayRef and Bool, or an empty list.
+
 =cut
 
 sub ancestry {
@@ -464,6 +504,8 @@ The subclass of C<$package> that every use of its sub is in, or in a class
 below that subclass.  A definition of the same name in a subclass counts as a
 use.  Undef when C<$package> itself or anything outside its subclasses uses
 the sub, and when nothing uses it.
+
+Returns Str or Undef: the name of the subclass, or undef.
 
 =cut
 
@@ -505,6 +547,8 @@ with it, and the classes that have that definition.  An empty list when there
 is none, when a class above C<$package> defines the sub, and when a class above
 it is outside the distribution.
 
+Returns a list of Str: the class above, then the other classes.
+
 =cut
 
 sub defined_beside {
@@ -541,6 +585,8 @@ C<defs> has each sub statement, where it starts, so that L</subs_in> needs
 no walk of a document that the refresh read.
 L<Perl::Critic::Distribution> calls it for each file.
 
+Returns HashRef.
+
 =cut
 
 sub collect {
@@ -568,6 +614,8 @@ What C<collect> returns, before it is plain data, and C<defs>: each sub
 statement, with its package and its name.  A lexical sub is not a method, and
 is left out.  L<Perl::Critic::Distribution/walk> says which package and which
 sub each element is in.
+
+Returns HashRef, with C<defs> as an array of C<[ $statement, $package, $name ]>.
 
 =cut
 
@@ -612,6 +660,8 @@ The classes that a statement names as the parents of its package, if it is
 one that does: C<use parent>, C<use base>, an assignment or a C<push> to
 C<@ISA>, or C<extends>.
 
+Returns a list of Str, which is empty for any other statement.
+
 =cut
 
 sub parents_named {
@@ -649,6 +699,8 @@ Each name that a token can use: the name that a method or function call calls,
 the last part of it when it is qualified, the name of a C<\&name>, a string or
 C<qw{}> word that spells a name, and each method that an interpolating string
 calls.
+
+Returns a list of Str, which is empty for a token that uses no name.
 
 =cut
 

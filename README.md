@@ -4,7 +4,7 @@ Perl::Critic::Policy::ProhibitMisplacedMethods - A method goes in the class whos
 
 # VERSION
 
-version 0.001
+version 0.002
 
 # Perl::Critic::Policy::ProhibitMisplacedMethods
 
@@ -154,29 +154,65 @@ is how the next process sees it.
 `allow_subs`, the names that are never reported, added to the built-in list.
 `cache` and `cache_dir`, as [Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution) keeps them.
 
+Returns a list of HashRef, one for each parameter.
+
+```perl
+my @parameters = $policy->supported_parameters();
+```
+
 ### initialize\_if\_enabled
 
 Folds the built-in exemptions back into whatever was configured, and registers
 `collect` with [Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution), so that it runs in the same
 parse as what any other enabled policy needs.
 
+Returns Bool, what [Perl::Critic::Policy](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3APolicy) returns: true to keep the policy.
+
+```perl
+my $enabled = $policy->initialize_if_enabled($config);
+```
+
 ### default\_severity
 
-SEVERITY\_LOW
+Low: the sub works where it is, and is only harder to find.
+
+Returns Int, the severity.
+
+```perl
+my $severity = $policy->default_severity();
+```
 
 ### default\_themes
 
-maintenance
+`maintenance`.
+
+Returns a list of Str, the themes.
+
+```perl
+my @themes = $policy->default_themes();
+```
 
 ### applies\_to
 
-PPI::Statement::Sub
+A sub statement, which is what the policy judges.
+
+Returns a list of Str, the classes of PPI element that ["violates"](#violates) gets.
+
+```perl
+my @classes = $policy->applies_to();
+```
 
 ### violates
 
-Standard [Perl::Critic::Policy](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3APolicy) interface.  Returns a violation for a sub
-that only one subclass uses, and one for a sub that another class defines
-where the class above both does not.
+A violation for a sub that only one subclass uses, and one for a sub that
+another class defines where the class above both does not.
+
+Returns a list of Perl::Critic::Violation objects, which is empty when the sub
+is where it belongs.
+
+```perl
+my @violations = $policy->violates( $elem, $doc );
+```
 
 ### subs\_in
 
@@ -185,12 +221,21 @@ my $subs = $policy->subs_in($doc);
 ```
 
 The distribution of a [Perl::Critic::Document](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADocument), and the package and the name
-of each sub that it defines, keyed by the address of the statement:
-`{ dist => $dist, by_elem => { $address => [ $package, $name ] } }`.
-Undef for a file outside `bin/` and `lib/` of a distribution.
+of each sub that it defines:
+`{ dist => $dist, by_elem => { $address => [ $package, $name ] } }`, keyed
+by the address of the statement, or
+`{ dist => $dist, by_location => { "$line:$column" => [ $package, $name ] } }`,
+keyed by where the statement starts.  Undef for a file outside `bin/` and
+`lib/` of a distribution.
+
+The second is for the document that ["use\_document" in Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution#use_document)
+holds for the file, which the refresh already walked.  The locations come from
+what `collect` kept, so the document is not walked again.
 
 It keeps the answer for the document that it was last asked about, because
 `violates` asks once for each sub of a file.
+
+Returns HashRef, or undef.
 
 ## FUNCTIONS
 
@@ -209,6 +254,8 @@ What `collect` found in each file of `bin/` and `lib/` of a
 `$in_sub` is the qualified name of the sub that the use is in, or the empty
 string.
 
+Returns HashRef, the index.
+
 ### ancestry
 
 ```perl
@@ -219,6 +266,8 @@ my ( $chain, $outside ) = ancestry( $index, $package );
 declares them.  `$outside` is true when the last of them has a parent that
 the distribution does not declare.  An empty list when a class on the way has
 more than one parent, or when the parents loop.
+
+Returns ArrayRef and Bool, or an empty list.
 
 ### used\_only\_below
 
@@ -231,6 +280,8 @@ below that subclass.  A definition of the same name in a subclass counts as a
 use.  Undef when `$package` itself or anything outside its subclasses uses
 the sub, and when nothing uses it.
 
+Returns Str or Undef: the name of the subclass, or undef.
+
 ### defined\_beside
 
 ```perl
@@ -242,6 +293,8 @@ with it, and the classes that have that definition.  An empty list when there
 is none, when a class above `$package` defines the sub, and when a class above
 it is outside the distribution.
 
+Returns a list of Str: the class above, then the other classes.
+
 ### collect
 
 ```perl
@@ -249,8 +302,12 @@ my $found = collect($ppi);
 ```
 
 What one [PPI::Document](https://metacpan.org/pod/PPI%3A%3ADocument) declares and uses, as plain data that JSON can hold:
-`{ packages => { $package => { parents => [ ... ], subs => [ ... ] } }, uses => [ [ $package, $in_sub, $name ], ... ] }`.
+`{ packages => { $package => { parents => [ ... ], subs => [ ... ] } }, uses => [ [ $package, $in_sub, $name ], ... ], defs => [ [ $package, $name, $line, $column ], ... ] }`.
+`defs` has each sub statement, where it starts, so that ["subs\_in"](#subs_in) needs
+no walk of a document that the refresh read.
 [Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution) calls it for each file.
+
+Returns HashRef.
 
 ### walk
 
@@ -263,6 +320,8 @@ statement, with its package and its name.  A lexical sub is not a method, and
 is left out.  ["walk" in Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution#walk) says which package and which
 sub each element is in.
 
+Returns HashRef, with `defs` as an array of `[ $statement, $package, $name ]`.
+
 ### parents\_named
 
 ```perl
@@ -272,6 +331,8 @@ my @parents = parents_named($statement);
 The classes that a statement names as the parents of its package, if it is
 one that does: `use parent`, `use base`, an assignment or a `push` to
 `@ISA`, or `extends`.
+
+Returns a list of Str, which is empty for any other statement.
 
 ### names\_used
 
@@ -283,6 +344,8 @@ Each name that a token can use: the name that a method or function call calls,
 the last part of it when it is qualified, the name of a `\&name`, a string or
 `qw{}` word that spells a name, and each method that an interpolating string
 calls.
+
+Returns a list of Str, which is empty for a token that uses no name.
 
 # BUGS
 
@@ -299,6 +362,11 @@ Current Maintainers:
 
 - George S. Baugh <george@troglodyne.net>
 
+# CONTRIBUTORS
+
+- troglodyne-bot <troglodyne-bot@users.noreply.github.com>
+- troglodyne-robot <trogbot@troglodyne.net>
+
 # COPYRIGHT AND LICENSE
 
 Copyright (c) 2026 Troglodyne LLC
@@ -309,8 +377,10 @@ in the Software without restriction, including without limitation the rights
 to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
+
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
+
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE

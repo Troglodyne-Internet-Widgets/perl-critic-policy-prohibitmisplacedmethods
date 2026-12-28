@@ -4,7 +4,7 @@ Perl::Critic::Policy::ProhibitMisplacedMethods - A method goes in the class whos
 
 # VERSION
 
-version 0.003
+version 0.004
 
 # Perl::Critic::Policy::ProhibitMisplacedMethods
 
@@ -103,6 +103,31 @@ push @ISA, 'My::Base';
 extends 'My::Base';                      # Moose, Moo and Mouse
 ```
 
+## ROLES
+
+A class names the roles that it assumes with `with`, as Moose, Moo, Mouse and
+[Role::Tiny::With](https://metacpan.org/pod/Role%3A%3ATiny%3A%3AWith) spell it, and a role names the subs that its class must
+define with `requires`:
+
+```perl
+package My::Role;
+use Role::Tiny;
+requires qw{release_command};
+
+package My::Base::Two;
+use parent -norequire, 'My::Base';
+use Role::Tiny::With;
+with 'My::Role';
+sub release_command { ... }
+```
+
+A sub that a role requires, or defines as a default, belongs in each class that
+assumes the role.  So a definition of it in such a class is not reported as
+another copy of a definition in a class beside it.  The same is true when the
+class assumes the role through another role, or through a class above it.  It
+is also true for a role outside the distribution, because this policy cannot
+read what that role requires.
+
 ## CAVEATS
 
 A class with more than one parent, or below one, is never reported, because
@@ -116,6 +141,9 @@ A subclass in another distribution can use a sub of this one, and so can a
 template.  Neither is read.  So a sub that a plugin outside the distribution
 uses, and that one subclass in it uses, is reported.  That is what
 `allow_subs` and `## no critic` are for.
+
+A role that calls a sub of a class is a use from outside the subclasses of that
+class, also when only one subclass assumes the role.
 
 A method name built at runtime, as in `$obj->$name`, is not read.  The
 string that holds the name usually is, as a string.
@@ -251,11 +279,24 @@ my $index = index_of($dist);
 
 What `collect` found in each file of `bin/` and `lib/` of a
 [Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution), put together:
-`{ parents => { $package => [ @parents ] }, defines => { $package => { $sub => 1 } }, users => { $sub => { $package => { $in_sub => 1 } } } }`.
+`{ declared => { $package => 1 }, parents => { $package => [ @parents ] }, roles => { $package => [ @roles ] }, requires => { $role => { $sub => 1 } }, defines => { $package => { $sub => 1 } }, users => { $sub => { $package => { $in_sub => 1 } } } }`.
 `$in_sub` is the qualified name of the sub that the use is in, or the empty
 string.
 
 Returns HashRef, the index.
+
+### named\_by\_role
+
+```perl
+my $named = named_by_role( $index, $package, $sub );
+```
+
+Whether a role that `$package` assumes, directly or through other roles,
+requires the sub or defines it.  True also when one of those roles is outside
+the distribution, because what it requires is not known.  A loop of roles that
+assume each other is followed once.
+
+Returns Bool.
 
 ### ancestry
 
@@ -303,7 +344,7 @@ my $found = collect($ppi);
 ```
 
 What one [PPI::Document](https://metacpan.org/pod/PPI%3A%3ADocument) declares and uses, as plain data that JSON can hold:
-`{ packages => { $package => { parents => [ ... ], subs => [ ... ] } }, uses => [ [ $package, $in_sub, $name ], ... ], defs => [ [ $package, $name, $line, $column ], ... ] }`.
+`{ packages => { $package => { parents => [ ... ], roles => [ ... ], requires => [ ... ], subs => [ ... ] } }, uses => [ [ $package, $in_sub, $name ], ... ], defs => [ [ $package, $name, $line, $column ], ... ] }`.
 `defs` has each sub statement, where it starts, so that ["subs\_in"](#subs_in) needs
 no walk of a document that the refresh read.
 [Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution) calls it for each file.
@@ -334,6 +375,37 @@ one that does: `use parent`, `use base`, an assignment or a `push` to
 `@ISA`, or `extends`.
 
 Returns a list of Str, which is empty for any other statement.
+
+### roles\_named
+
+```perl
+my @roles = roles_named($statement);
+```
+
+The roles that a statement names with `with`, if it is a call of `with`.
+
+Returns a list of Str, which is empty for any other statement.
+
+### requirements\_named
+
+```perl
+my @subs = requirements_named($statement);
+```
+
+The subs that a statement names with `requires`, if it is a call of
+`requires`, as a role makes it.
+
+Returns a list of Str, which is empty for any other statement.
+
+### quoted\_words
+
+```perl
+my @words = quoted_words($statement);
+```
+
+Each string and each `qw{}` word in a statement.
+
+Returns a list of Str.
 
 ### names\_used
 

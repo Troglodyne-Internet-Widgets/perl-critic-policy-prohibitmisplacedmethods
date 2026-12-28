@@ -31,8 +31,12 @@ use File::Basename qw{dirname};
 
 use FindBin::libs;
 
-use Perl::Critic  ();
-use PPI::Document ();
+use Scalar::Util ();
+use Test::MockModule;
+
+use Perl::Critic           ();
+use Perl::Critic::Document ();
+use PPI::Document          ();
 
 use_ok('Perl::Critic::Policy::ProhibitMisplacedMethods');
 
@@ -265,6 +269,41 @@ subtest 'only a file in bin/ or lib/ is checked' => sub {
     my $root = dist( class_file( 'Base', undef, 'sub new { 1 }' ), 't/lib/Base/One.pm' => "package Base::One;\nuse parent -norequire, 'Base';\nsub release { 1 }\n1;\n" );
     is_deeply( found( $root, 't/lib/Base/One.pm' ),                                            [], 'a test is not' );
     is_deeply( descriptions( critic()->critique( \"package Base;\nsub helper { 1 }\n1;\n" ) ), [], 'nor source with no file' );
+};
+
+subtest 'a document that the refresh read is not walked again' => sub {
+    my $root = dist(
+        class_file( 'Base',      undef,  'sub new { 1 }' ),
+        class_file( 'Base::One', 'Base', 'sub release { 1 }' ),
+        class_file( 'Base::Two', 'Base', 'sub release { 2 }' ),
+    );
+    my $path = "$root/lib/Base/One.pm";
+
+    # What an editor holds, which is not what is on disk: the sub is lower down.
+    my $source = "package Base::One;\nuse parent -norequire, 'Base';\n\n\nsub release { 1 }\n1;\n";
+    my $ppi    = PPI::Document->new( \$source );
+
+    local %Perl::Critic::Policy::ProhibitMisplacedMethods::INDEX_FOR;
+    local %Perl::Critic::Distribution::FOR;
+    my $walks = 0;
+    my $walk  = Perl::Critic::Policy::ProhibitMisplacedMethods->can('walk');
+    my $mock  = Test::MockModule->new('Perl::Critic::Policy::ProhibitMisplacedMethods');
+    $mock->redefine( walk => sub { $walks++ if Scalar::Util::refaddr( $_[0] ) == Scalar::Util::refaddr($ppi); return $walk->(@_) } );
+
+    my $want = [ beside(qw{Base::One::release Base::Two Base}) ];
+    Perl::Critic::Distribution->use_document( $path, $ppi );
+    my $doc = Perl::Critic::Document->new( -source => $ppi, '-filename-override' => $path );
+    is_deeply( descriptions( critic()->critique($doc) ), $want, 'the sub of the document, where the document has it' );
+    Perl::Critic::Distribution->use_document( $path, undef );
+    is( $walks, 1, 'which the collector walked, and violates did not walk again' );
+
+    $walks                                                     = 0;
+    %Perl::Critic::Policy::ProhibitMisplacedMethods::INDEX_FOR = ();
+    %Perl::Critic::Distribution::FOR                           = ();
+    Perl::Critic::Distribution->use_document( $path, PPI::Document->new( \$source ) );
+    is_deeply( descriptions( critic()->critique($doc) ), $want, 'a document that is not the one that the refresh read finds the same' );
+    Perl::Critic::Distribution->use_document( $path, undef );
+    is( $walks, 1, 'by its own walk' );
 };
 
 Test::NoWarnings::had_no_warnings();

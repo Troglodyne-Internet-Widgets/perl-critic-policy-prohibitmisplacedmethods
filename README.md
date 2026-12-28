@@ -230,7 +230,8 @@ keyed by where the statement starts.  Undef for a file outside `bin/` and
 
 The second is for the document that ["use\_document" in Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution#use_document)
 holds for the file, which the refresh already walked.  The locations come from
-what `collect` kept, so the document is not walked again.
+what `collect` kept, which ["collected\_from" in Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution#collected_from) gives,
+so the document is not walked again.
 
 It keeps the answer for the document that it was last asked about, because
 `violates` asks once for each sub of a file.
